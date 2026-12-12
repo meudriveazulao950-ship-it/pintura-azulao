@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0f172a"/>
+  <rect x="130" y="130" width="252" height="90" rx="20" fill="#06b6d4"/>
+  <path d="M382 175h35v65l-161 45v70" fill="none" stroke="#f59e0b" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="236" y="340" width="40" height="75" rx="12" fill="#e2e8f0"/>
+  <text x="256" y="468" font-family="Arial, sans-serif" font-weight="bold" font-size="48" fill="#ffffff" text-anchor="middle">PINTURA</text>
+</svg>
