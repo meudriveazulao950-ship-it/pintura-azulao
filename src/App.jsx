@@ -10,10 +10,7 @@ async function getXLSX() {
     document.head.appendChild(script);
   });
 }
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-  PieChart, Pie, Cell, ComposedChart, Line
-} from 'recharts';
+// Gráficos nativos em SVG/Tailwind (zero dependências externas)
 import {
   Paintbrush, Layers, Calendar, Users, AlertTriangle, CheckCircle2, Clock,
   Upload, Download, Search, Filter, ClipboardPaste, Plus, Trash2, Sparkles,
@@ -759,60 +756,110 @@ export default function App() {
               </div>
             </div>
 
-            {/* CHARTS */}
+            {/* CHARTS NATIVOS (SEM DEPENDÊNCIA EXTERNA) */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
-                <h2 className="text-sm font-bold text-white mb-1">Avanço Físico por Área (m² Previsto vs. Realizado)</h2>
-                <p className="text-xs text-slate-400 mb-4">Top 12 áreas em volume de pintura (Tubulação + Estruturas + Equipamentos)</p>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartPorArea} margin={{ top: 10, right: 20, left: 0, bottom: 45 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis dataKey="area" stroke="#94a3b8" fontSize={10} angle={-28} textAnchor="end" interval={0} />
-                      <YAxis stroke="#94a3b8" fontSize={11} />
-                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: '12px' }} />
-                      <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '12px' }} />
-                      <Bar dataKey="Realizado" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Saldo" fill="#334155" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-white mb-0.5">Avanço Físico por Área (m² Realizado vs. Saldo)</h2>
+                    <p className="text-xs text-slate-400">Top 12 áreas em volume de pintura (Tubulação + Estruturas + Equipamentos)</p>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs">
+                    <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" /> Realizado
+                    </span>
+                    <span className="flex items-center gap-1.5 text-slate-400 font-medium">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-slate-700 inline-block" /> Saldo
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  {chartPorArea.map((item) => {
+                    const pct = item.Previsto > 0 ? Math.min(100, (item.Realizado / item.Previsto) * 100) : 0;
+                    return (
+                      <div key={item.area} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-slate-200 truncate max-w-[48%]">{item.area}</span>
+                          <span className="text-slate-400 font-mono text-[11px]">
+                            <strong className="text-emerald-400">{fmtNum(item.Realizado, 1)}</strong> / {fmtNum(item.Previsto, 1)} m² ({fmtNum(pct, 1)}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden flex">
+                          <div
+                            className="h-full bg-emerald-500 transition-all duration-500"
+                            style={{ width: `${pct}%` }}
+                            title={`Realizado: ${fmtNum(item.Realizado)} m²`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-                <h2 className="text-sm font-bold text-white mb-1">Distribuição por Disciplina / Frente</h2>
-                <p className="text-xs text-slate-400 mb-4">Comparativo de escopo e saldo (m²)</p>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={chartFrentes}
-                        dataKey="Previsto"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={48}
-                        outerRadius={80}
-                        paddingAngle={3}
-                      >
-                        {chartFrentes.map((_, idx) => (
-                          <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: '12px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="space-y-2 mt-2">
-                  {chartFrentes.map((f, idx) => (
-                    <div key={f.name} className="flex items-center justify-between text-xs bg-slate-800/60 px-3 py-2 rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[idx] }} />
-                        <span className="text-slate-200 font-medium">{f.name}</span>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-white mb-0.5">Distribuição por Disciplina / Frente</h2>
+                  <p className="text-xs text-slate-400 mb-4">Comparativo de escopo, realizado e saldo (m²)</p>
+                  {/* Donut SVG puro */}
+                  {(() => {
+                    const total = chartFrentes.reduce((s, x) => s + x.Previsto, 0) || 1;
+                    let acc = 0;
+                    const r = 56;
+                    const c = 2 * Math.PI * r;
+                    return (
+                      <div className="flex items-center justify-center my-3">
+                        <svg width="156" height="156" viewBox="0 0 156 156">
+                          {chartFrentes.map((f, idx) => {
+                            const frac = f.Previsto / total;
+                            const dash = `${frac * c} ${c}`;
+                            const offset = -acc * c;
+                            acc += frac;
+                            return (
+                              <circle
+                                key={f.name}
+                                cx="78"
+                                cy="78"
+                                r={r}
+                                fill="transparent"
+                                stroke={COLORS[idx % COLORS.length]}
+                                strokeWidth="22"
+                                strokeDasharray={dash}
+                                strokeDashoffset={offset}
+                                transform="rotate(-90 78 78)"
+                              />
+                            );
+                          })}
+                          <text x="78" y="74" textAnchor="middle" fill="#ffffff" fontSize="14" fontWeight="bold">
+                            {fmtNum(kpis.pctGeral, 1)}%
+                          </text>
+                          <text x="78" y="91" textAnchor="middle" fill="#94a3b8" fontSize="10">
+                            Avanço Geral
+                          </text>
+                        </svg>
                       </div>
-                      <span className="font-bold text-white">{fmtNum(f.Realizado, 0)} / {fmtNum(f.Previsto, 0)} m²</span>
-                    </div>
-                  ))}
+                    );
+                  })()}
+                </div>
+                <div className="space-y-2.5 mt-2">
+                  {chartFrentes.map((f, idx) => {
+                    const pFrente = f.Previsto > 0 ? (f.Realizado / f.Previsto) * 100 : 0;
+                    return (
+                      <div key={f.name} className="bg-slate-800/60 px-3 py-2.5 rounded-xl space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[idx] }} />
+                            <span className="text-slate-200 font-semibold">{f.name}</span>
+                          </div>
+                          <span className="font-bold text-emerald-400">{fmtNum(pFrente, 1)}%</span>
+                        </div>
+                        <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+                          <span>Real: {fmtNum(f.Realizado, 0)} m²</span>
+                          <span>Prev: {fmtNum(f.Previsto, 0)} m²</span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
