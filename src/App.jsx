@@ -10,11 +10,11 @@ async function getXLSX() {
     document.head.appendChild(script);
   });
 }
-// Gráficos nativos em SVG/Tailwind (zero dependências externas)
+
 import {
-  Paintbrush, Layers, Calendar, Users, AlertTriangle, CheckCircle2, Clock,
-  Upload, Download, Search, Filter, ClipboardPaste, Plus, Trash2, Sparkles,
-  FileSpreadsheet, BarChart3, Wrench, ShieldAlert, ArrowRight, RefreshCw, CheckSquare
+  Paintbrush, Layers, Calendar, Users, AlertTriangle, CheckCircle2,
+  Upload, Download, Search, ClipboardPaste, Plus, Trash2, Sparkles,
+  BarChart3, Wrench, ShieldAlert, CheckSquare, Check, RotateCcw, SlidersHorizontal
 } from 'lucide-react';
 import rawInitialData from './pinturaData.json';
 
@@ -26,13 +26,25 @@ function hydrateData(compact) {
   const tubulacao = tubRows.map((r) => {
     const obj = {};
     tubCols.forEach((c, i) => { obj[c] = r[i]; });
+    // Garante rastreamento individual das 4 etapas na tubulação
+    const isConcl = obj.status && obj.status.includes('CONCLUÍDO');
+    obj.dtTrat = obj.dtTrat || (isConcl || obj.dtFundo ? (obj.dtFundo || '2026-12-01') : '');
+    obj.pctTrat = obj.pctTrat ?? (obj.dtTrat ? 100 : 0);
+    obj.pctFundo = obj.pctFundo ?? (isConcl || obj.dtFundo ? 100 : 0);
+    obj.pctInterm = obj.pctInterm ?? (isConcl || obj.dtInterm ? 100 : 0);
+    obj.pctAcab = obj.pctAcab ?? (isConcl || obj.dtAcab ? 100 : 0);
     return obj;
   });
+
   const estruturas = estRows.map((r) => {
     const obj = {};
     estCols.forEach((c, i) => { obj[c] = r[i]; });
+    // Garante compatibilidade com as 4 etapas (Tratamento, Primer, Intermediária, Acabamento)
+    obj.dtInterm = obj.dtInterm || '';
+    obj.pctInterm = obj.pctInterm ?? (obj.pctAcab >= 100 ? 100 : (obj.pctFundo >= 100 ? 50 : 0));
     return obj;
   });
+
   return { metadata, tubulacao, estruturas };
 }
 
@@ -51,18 +63,24 @@ const getIsoWeekLabel = (dateStr) => {
   if (!dateStr) return 'SEM-146';
   const d = new Date(dateStr + 'T12:00:00');
   if (isNaN(d.getTime())) return 'SEM-146';
-  // Referência obra UTE Azulão: 14/12/2026 = SEM-146
   const ref = new Date('2026-12-14T12:00:00');
   const diffWeeks = Math.floor((d - ref) / (7 * 24 * 60 * 60 * 1000));
   return `SEM-${146 + diffWeeks}`;
 };
 
+// Pesos padrão das 4 etapas de pintura industrial (soma = 100%)
+const ETAPAS_CONFIG = [
+  { key: 'trat', label: '1. Tratamento / Jato', short: 'Tratamento', peso: 0.30, badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+  { key: 'fundo', label: '2. Primer (Fundo)', short: 'Primer', peso: 0.25, badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+  { key: 'interm', label: '3. Intermediária', short: 'Intermediária', peso: 0.20, badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' },
+  { key: 'acab', label: '4. Acabamento', short: 'Acabamento', peso: 0.25, badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+];
+
 const COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6'];
 
-// Equipes padrão de Pintura Industrial (Tubulação + Estruturas/Equipamentos)
 const DEFAULT_EQUIPES = [
-  { id: 'EQ-01', nome: 'Equipe 01 — Tubulação (Jato / Fundo)', encarregado: 'Chileno', frente: 'Tubulação', pintores: 4, ajudantes: 3, metaDiariaM2: 45, status: 'Ativa' },
-  { id: 'EQ-02', nome: 'Equipe 02 — Tubulação (Interm. / Acab.)', encarregado: 'Raimundo', frente: 'Tubulação', pintores: 4, ajudantes: 2, metaDiariaM2: 50, status: 'Ativa' },
+  { id: 'EQ-01', nome: 'Equipe 01 — Tubulação (Tratamento / Primer)', encarregado: 'Chileno', frente: 'Tubulação', pintores: 4, ajudantes: 3, metaDiariaM2: 45, status: 'Ativa' },
+  { id: 'EQ-02', nome: 'Equipe 02 — Tubulação (Interm. / Acabamento)', encarregado: 'Raimundo', frente: 'Tubulação', pintores: 4, ajudantes: 2, metaDiariaM2: 50, status: 'Ativa' },
   { id: 'EQ-03', nome: 'Equipe 03 — Estruturas Metálicas (BOP / Pipe Racks)', encarregado: 'Carlos Silva', frente: 'Estrutura Metálica', pintores: 5, ajudantes: 4, metaDiariaM2: 95, status: 'Ativa' },
   { id: 'EQ-04', nome: 'Equipe 04 — Equipamentos & HRSG / GTGs', encarregado: 'Marcos Lima', frente: 'Mecânica', pintores: 4, ajudantes: 3, metaDiariaM2: 75, status: 'Ativa' },
   { id: 'EQ-05', nome: 'Equipe 05 — Retoque & Liberação STH / Qualidade', encarregado: 'André Santos', frente: 'Retoque / STH', pintores: 3, ajudantes: 2, metaDiariaM2: 35, status: 'Ativa' },
@@ -72,17 +90,25 @@ export default function App() {
   const initialHydrated = useMemo(() => hydrateData(rawInitialData), []);
 
   const [tubData, setTubData] = useState(() => {
-    const saved = localStorage.getItem('paint_tub_v1');
-    return saved ? JSON.parse(saved) : initialHydrated.tubulacao;
+    try {
+      const saved = localStorage.getItem('paint_tub_v2');
+      return saved ? JSON.parse(saved) : initialHydrated.tubulacao;
+    } catch {
+      return initialHydrated.tubulacao;
+    }
   });
 
   const [estData, setEstData] = useState(() => {
-    const saved = localStorage.getItem('paint_est_v1');
-    return saved ? JSON.parse(saved) : initialHydrated.estruturas;
+    try {
+      const saved = localStorage.getItem('paint_est_v2');
+      return saved ? JSON.parse(saved) : initialHydrated.estruturas;
+    } catch {
+      return initialHydrated.estruturas;
+    }
   });
 
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [frenteFiltro, setFrenteFiltro] = useState('TODAS'); // TODAS | Tubulação | Estrutura Metálica | Mecânica
+  const [activeTab, setActiveTab] = useState('lancamento'); // Abre direto no Lançamento de Campo ou Visão Geral
+  const [frenteFiltro, setFrenteFiltro] = useState('TODAS');
   const [areaFiltro, setAreaFiltro] = useState('TODAS');
   const [marcoFiltro, setMarcoFiltro] = useState('TODOS');
   const [statusFiltro, setStatusFiltro] = useState('TODOS');
@@ -90,44 +116,58 @@ export default function App() {
   const [page, setPage] = useState(1);
   const pageSize = 50;
 
+  // Estados específicos da Aba de Lançamento Rápido de Campo
+  const [campoBusca, setCampoBusca] = useState('');
+  const [campoArea, setCampoArea] = useState('TODAS');
+  const [campoFrente, setCampoFrente] = useState('TODAS');
+  const [campoApenasPendentes, setCampoApenasPendentes] = useState(true);
+  const [campoData, setCampoData] = useState('2026-12-14');
+  const [campoEquipe, setCampoEquipe] = useState('Equipe 01 — Tubulação (Tratamento / Primer)');
+  const [itemParcialModal, setItemParcialModal] = useState(null); // { item, etapaKey, m2Input }
+
   // Programação Semanal (Colar Excel + Gerador)
   const [pasteText, setPasteText] = useState('');
   const [progSemana, setProgSemana] = useState(() => {
-    const saved = localStorage.getItem('paint_prog_v1');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('paint_prog_v2');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
   });
   const [semanaAlvo, setSemanaAlvo] = useState('SEM-146 (14/12 a 20/12/2026)');
-  const [equipeProgDefault, setEquipeProgDefault] = useState('Equipe 01 — Tubulação (Jato / Fundo)');
+  const [equipeProgDefault, setEquipeProgDefault] = useState('Equipe 01 — Tubulação (Tratamento / Primer)');
 
-  // Apontamento Diário / Semanal (Extração + Lançamento Rápido)
+  // Apontamentos Diários / Semanais (alimentados automaticamente pelo Lançamento de Campo)
   const [apontamentos, setApontamentos] = useState(() => {
-    const saved = localStorage.getItem('paint_apont_v1');
-    return saved ? JSON.parse(saved) : [
-      { id: 'AP-1', data: '2026-12-14', semana: 'SEM-146', frente: 'Tubulação', area: 'ÁREA 01 - BOP', tag: '00GMA10BR005-001', etapa: 'Acabamento', m2: 18.45, equipe: 'Equipe 02 — Tubulação (Interm. / Acab.)', obs: 'Liberação STH concluída' },
-      { id: 'AP-2', data: '2026-12-14', semana: 'SEM-146', frente: 'Estrutura Metálica', area: 'ÁREA 01 - BOP', tag: 'UTE-CM-ED-CI-00570', etapa: 'Acabamento', m2: 70.25, equipe: 'Equipe 03 — Estruturas Metálicas (BOP / Pipe Racks)', obs: 'Pipeway / Compressores' },
-      { id: 'AP-3', data: '2026-12-14', semana: 'SEM-146', frente: 'Mecânica', area: 'ÁREA 04 - HRSG #21', tag: 'HRSG-21-CASING', etapa: 'Tinta de Fundo', m2: 64.80, equipe: 'Equipe 04 — Equipamentos & HRSG / GTGs', obs: 'Demão epoxy zinco' },
-    ];
-  });
-  const [novoApont, setNovoApont] = useState({
-    data: '2026-12-14', frente: 'Tubulação', area: 'ÁREA 01 - BOP', tag: '', etapa: 'Acabamento', m2: '', equipe: 'Equipe 01 — Tubulação (Jato / Fundo)', obs: ''
+    try {
+      const saved = localStorage.getItem('paint_apont_v2');
+      return saved ? JSON.parse(saved) : [
+        { id: 'AP-1', data: '2026-12-14', semana: 'SEM-146', frente: 'Tubulação', area: 'ÁREA 01 - BOP', tag: '00GMA10BR005-001', etapa: '4. Acabamento', m2: 18.45, equipe: 'Equipe 02 — Tubulação (Interm. / Acabamento)', obs: 'Concluído em campo' },
+        { id: 'AP-2', data: '2026-12-14', semana: 'SEM-146', frente: 'Estrutura Metálica', area: 'ÁREA 01 - BOP', tag: 'UTE-CM-ED-CI-00570', etapa: '2. Primer (Fundo)', m2: 70.25, equipe: 'Equipe 03 — Estruturas Metálicas (BOP / Pipe Racks)', obs: 'Pipeway / Compressores' },
+        { id: 'AP-3', data: '2026-12-14', semana: 'SEM-146', frente: 'Mecânica', area: 'ÁREA 04 - HRSG #21', tag: 'HRSG-21-CASING', etapa: '1. Tratamento / Jato', m2: 64.80, equipe: 'Equipe 04 — Equipamentos & HRSG / GTGs', obs: 'Jateamento abrasivo' },
+      ];
+    } catch { return []; }
   });
 
   // Retrabalho / RNC Pintura
   const [retrabalhos, setRetrabalhos] = useState(() => {
-    const saved = localStorage.getItem('paint_retrab_v1');
-    return saved ? JSON.parse(saved) : [
-      { id: 'RNC-01', data: '2026-12-12', frente: 'Tubulação', area: 'ÁREA 04 - HRSG#21', tag: '20LBA10BR004-002', motivo: 'Dano mecânico pós-montagem / solda de suporte', etapaRefazer: 'Preparo + Fundo + Acabamento', m2: 4.85, equipe: 'Equipe 05 — Retoque & Liberação STH / Qualidade', status: 'Em Execução' },
-      { id: 'RNC-02', data: '2026-12-13', frente: 'Estrutura Metálica', area: 'ÁREA 11 - PIPE-RACK MODULARIZADO', tag: 'UTE-CM-ME-SS-00021', motivo: 'Espessura de película seca (EPS) abaixo do especificado (FET-002)', etapaRefazer: 'Demão de Reforço Acabamento', m2: 22.40, equipe: 'Equipe 03 — Estruturas Metálicas (BOP / Pipe Racks)', status: 'Pendente' }
-    ];
+    try {
+      const saved = localStorage.getItem('paint_retrab_v2');
+      return saved ? JSON.parse(saved) : [
+        { id: 'RNC-01', data: '2026-12-12', frente: 'Tubulação', area: 'ÁREA 04 - HRSG#21', tag: '20LBA10BR004-002', motivo: 'Dano mecânico pós-montagem / solda de suporte', etapaRefazer: 'Tratamento + Primer + Acabamento', m2: 4.85, equipe: 'Equipe 05 — Retoque & Liberação STH / Qualidade', status: 'Em Execução' },
+        { id: 'RNC-02', data: '2026-12-13', frente: 'Estrutura Metálica', area: 'ÁREA 11 - PIPE-RACK MODULARIZADO', tag: 'UTE-CM-ME-SS-00021', motivo: 'Espessura de película seca (EPS) abaixo do especificado (FET-002)', etapaRefazer: 'Demão de Reforço Acabamento', m2: 22.40, equipe: 'Equipe 03 — Estruturas Metálicas (BOP / Pipe Racks)', status: 'Pendente' }
+      ];
+    } catch { return []; }
   });
   const [novoRetrab, setNovoRetrab] = useState({
-    data: '2026-12-14', frente: 'Tubulação', area: 'ÁREA 01 - BOP', tag: '', motivo: 'Dano mecânico / solda em campo', etapaRefazer: 'Retoque Completo (Fundo + Acab.)', m2: '', equipe: 'Equipe 05 — Retoque / STH', status: 'Pendente'
+    data: '2026-12-14', frente: 'Tubulação', area: 'ÁREA 01 - BOP', tag: '', motivo: 'Dano mecânico / solda em campo', etapaRefazer: 'Tratamento + Primer + Acabamento', m2: '', equipe: 'Equipe 05 — Retoque & Liberação STH / Qualidade', status: 'Pendente'
   });
 
   // Equipes & Efetivo
   const [equipes, setEquipes] = useState(() => {
-    const saved = localStorage.getItem('paint_equipes_v1');
-    return saved ? JSON.parse(saved) : DEFAULT_EQUIPES;
+    try {
+      const saved = localStorage.getItem('paint_equipes_v2');
+      return saved ? JSON.parse(saved) : DEFAULT_EQUIPES;
+    } catch { return DEFAULT_EQUIPES; }
   });
 
   const [toast, setToast] = useState(null);
@@ -136,73 +176,250 @@ export default function App() {
     setTimeout(() => setToast(null), 3500);
   };
 
+  // Persistência automática no navegador
   useEffect(() => {
     try {
-      localStorage.setItem('paint_prog_v1', JSON.stringify(progSemana));
-      localStorage.setItem('paint_apont_v1', JSON.stringify(apontamentos));
-      localStorage.setItem('paint_retrab_v1', JSON.stringify(retrabalhos));
-      localStorage.setItem('paint_equipes_v1', JSON.stringify(equipes));
-    } catch (e) {
-      // Ignore quota errors
+      localStorage.setItem('paint_tub_v2', JSON.stringify(tubData));
+      localStorage.setItem('paint_est_v2', JSON.stringify(estData));
+      localStorage.setItem('paint_prog_v2', JSON.stringify(progSemana));
+      localStorage.setItem('paint_apont_v2', JSON.stringify(apontamentos));
+      localStorage.setItem('paint_retrab_v2', JSON.stringify(retrabalhos));
+      localStorage.setItem('paint_equipes_v2', JSON.stringify(equipes));
+    } catch {
+      // Ignore storage quota warning
     }
-  }, [progSemana, apontamentos, retrabalhos, equipes]);
+  }, [tubData, estData, progSemana, apontamentos, retrabalhos, equipes]);
 
   // ============================================================================
   // CONSOLIDAÇÃO UNIFICADA DE TODOS OS ITENS (TUBULAÇÃO + ESTRUTURA + MECÂNICA)
   // ============================================================================
   const allItems = useMemo(() => {
-    const t = tubData.map((x) => ({
-      id: x.id,
-      frente: 'Tubulação',
-      area: x.area,
-      marco: x.marco || 'N/A',
-      prioridade: x.prioridade || 'N/A',
-      pasta: x.pasta || '-',
-      tag: x.tag,
-      descricao: `${x.isometrico} (Spool ${x.spool}) • Ø ${x.diametro} • Esq. ${x.esquema || 'N/A'}`,
-      fornecedor: x.fornecedor || 'CONTROLTUB',
-      areaM2: Number(x.areaM2 || 0),
-      realizadoM2: Number(x.avancoProdM2 || 0),
-      ctbM2: Number(x.avancoCtbM2 || 0),
-      saldoM2: Number(x.saldoM2 || 0),
-      pct: x.areaM2 > 0 ? Math.min(100, (Number(x.avancoProdM2 || 0) / Number(x.areaM2)) * 100) : 0,
-      status: x.status,
-      dtPrep: '',
-      dtFundo: x.dtFundo || '',
-      dtInterm: x.dtInterm || '',
-      dtAcab: x.dtAcab || '',
-      semanaProg: x.semanaProg || '',
-      responsavel: x.responsavel || '',
-      esquema: x.esquema || '',
-    }));
+    const t = tubData.map((x) => {
+      const areaM2 = Number(x.areaM2 || 0);
+      const pctTrat = Number(x.pctTrat || 0);
+      const pctFundo = Number(x.pctFundo || 0);
+      const pctInterm = Number(x.pctInterm || 0);
+      const pctAcab = Number(x.pctAcab || 0);
+      const pctPond = pctTrat * 0.30 + pctFundo * 0.25 + pctInterm * 0.20 + pctAcab * 0.25;
+      const calcReal = Number(((areaM2 * pctPond) / 100).toFixed(3));
+      const realizadoM2 = Math.max(Number(x.avancoProdM2 || 0), calcReal);
+      const saldoM2 = Math.max(0, Number((areaM2 - realizadoM2).toFixed(3)));
 
-    const e = estData.map((x) => ({
-      id: x.id,
-      frente: x.frente || 'Estrutura Metálica',
-      area: x.area,
-      marco: x.idP6 || 'N/A',
-      prioridade: x.fornecedor || 'N/A',
-      pasta: x.idMec || '-',
-      tag: x.tag,
-      descricao: x.nomePt || x.nomeEn,
-      fornecedor: x.fornecedor,
-      areaM2: Number(x.areaM2 || 0),
-      realizadoM2: Number(x.avancoPondM2 || 0),
-      ctbM2: Number(x.avancoPondM2 || 0),
-      saldoM2: Number(x.saldoM2 || 0),
-      pct: Number(x.pct || 0),
-      status: x.status,
-      dtPrep: x.dtPrep || '',
-      dtFundo: x.dtFundo || '',
-      dtInterm: '',
-      dtAcab: x.dtAcab || '',
-      semanaProg: x.semanaProg || '',
-      responsavel: x.fornecedor || '',
-      esquema: `Prep ${x.pctPrep}% | TF ${x.pctFundo}% | Acab ${x.pctAcab}%`,
-    }));
+      return {
+        id: x.id,
+        source: 'tub',
+        frente: 'Tubulação',
+        area: x.area,
+        marco: x.marco || 'N/A',
+        prioridade: x.prioridade || 'N/A',
+        pasta: x.pasta || '-',
+        tag: x.tag,
+        descricao: `${x.isometrico} (Spool ${x.spool}) • Ø ${x.diametro} • Esq. ${x.esquema || 'N/A'}`,
+        fornecedor: x.fornecedor || 'CONTROLTUB',
+        areaM2,
+        realizadoM2,
+        ctbM2: Number(x.avancoCtbM2 || 0),
+        saldoM2,
+        pct: areaM2 > 0 ? Math.min(100, (realizadoM2 / areaM2) * 100) : 0,
+        status: x.status,
+        dtTrat: x.dtTrat || '',
+        dtFundo: x.dtFundo || '',
+        dtInterm: x.dtInterm || '',
+        dtAcab: x.dtAcab || '',
+        pctTrat,
+        pctFundo,
+        pctInterm,
+        pctAcab,
+        semanaProg: x.semanaProg || '',
+        responsavel: x.responsavel || '',
+        esquema: x.esquema || 'E1',
+      };
+    });
+
+    const e = estData.map((x) => {
+      const areaM2 = Number(x.areaM2 || 0);
+      const pctTrat = Number(x.pctPrep || 0);
+      const pctFundo = Number(x.pctFundo || 0);
+      const pctInterm = Number(x.pctInterm ?? (x.pctAcab >= 100 ? 100 : 0));
+      const pctAcab = Number(x.pctAcab || 0);
+      const realizadoM2 = Number(x.avancoPondM2 || 0);
+      const saldoM2 = Math.max(0, Number((areaM2 - realizadoM2).toFixed(2)));
+
+      return {
+        id: x.id,
+        source: 'est',
+        frente: x.frente || 'Estrutura Metálica',
+        area: x.area,
+        marco: x.idP6 || 'N/A',
+        prioridade: x.fornecedor || 'N/A',
+        pasta: x.idMec || '-',
+        tag: x.tag,
+        descricao: x.nomePt || x.nomeEn,
+        fornecedor: x.fornecedor,
+        areaM2,
+        realizadoM2,
+        ctbM2: realizadoM2,
+        saldoM2,
+        pct: areaM2 > 0 ? Math.min(100, (realizadoM2 / areaM2) * 100) : 0,
+        status: x.status,
+        dtTrat: x.dtPrep || '',
+        dtFundo: x.dtFundo || '',
+        dtInterm: x.dtInterm || '',
+        dtAcab: x.dtAcab || '',
+        pctTrat,
+        pctFundo,
+        pctInterm,
+        pctAcab,
+        semanaProg: x.semanaProg || '',
+        responsavel: x.fornecedor || '',
+        esquema: `Trat ${pctTrat}% | Primer ${pctFundo}% | Interm ${pctInterm}% | Acab ${pctAcab}%`,
+      };
+    });
 
     return [...t, ...e];
   }, [tubData, estData]);
+
+  // ============================================================================
+  // FUNÇÃO PRINCIPAL DE LANÇAMENTO DE CAMPO (BAIXA DIRETA NAS 4 ETAPAS)
+  // ============================================================================
+  const registrarAvancoEtapaCampo = (item, etapaKey, novoPctEtapa) => {
+    const etapaInfo = ETAPAS_CONFIG.find((e) => e.key === etapaKey);
+    if (!etapaInfo) return;
+
+    const pctAntigo = Number(item[`pct${etapaKey.charAt(0).toUpperCase() + etapaKey.slice(1)}`] || 0);
+    const deltaPct = novoPctEtapa - pctAntigo;
+    const m2Delta = Number(((item.areaM2 * Math.max(0, deltaPct)) / 100).toFixed(3));
+
+    if (item.source === 'tub') {
+      setTubData((prev) =>
+        prev.map((row) => {
+          if (row.id !== item.id) return row;
+          const updated = { ...row };
+          if (etapaKey === 'trat') {
+            updated.pctTrat = novoPctEtapa;
+            updated.dtTrat = novoPctEtapa > 0 ? campoData : '';
+          } else if (etapaKey === 'fundo') {
+            updated.pctFundo = novoPctEtapa;
+            updated.dtFundo = novoPctEtapa > 0 ? campoData : '';
+            // Se avançou primer, garante tratamento concluído
+            if (novoPctEtapa > 0 && Number(updated.pctTrat || 0) < novoPctEtapa) {
+              updated.pctTrat = novoPctEtapa;
+              updated.dtTrat = updated.dtTrat || campoData;
+            }
+          } else if (etapaKey === 'interm') {
+            updated.pctInterm = novoPctEtapa;
+            updated.dtInterm = novoPctEtapa > 0 ? campoData : '';
+            if (novoPctEtapa > 0) {
+              if (Number(updated.pctTrat || 0) < novoPctEtapa) { updated.pctTrat = novoPctEtapa; updated.dtTrat = updated.dtTrat || campoData; }
+              if (Number(updated.pctFundo || 0) < novoPctEtapa) { updated.pctFundo = novoPctEtapa; updated.dtFundo = updated.dtFundo || campoData; }
+            }
+          } else if (etapaKey === 'acab') {
+            updated.pctAcab = novoPctEtapa;
+            updated.dtAcab = novoPctEtapa > 0 ? campoData : '';
+            if (novoPctEtapa > 0) {
+              if (Number(updated.pctTrat || 0) < novoPctEtapa) { updated.pctTrat = novoPctEtapa; updated.dtTrat = updated.dtTrat || campoData; }
+              if (Number(updated.pctFundo || 0) < novoPctEtapa) { updated.pctFundo = novoPctEtapa; updated.dtFundo = updated.dtFundo || campoData; }
+              if (Number(updated.pctInterm || 0) < novoPctEtapa) { updated.pctInterm = novoPctEtapa; updated.dtInterm = updated.dtInterm || campoData; }
+            }
+          }
+
+          const pPond =
+            Number(updated.pctTrat || 0) * 0.30 +
+            Number(updated.pctFundo || 0) * 0.25 +
+            Number(updated.pctInterm || 0) * 0.20 +
+            Number(updated.pctAcab || 0) * 0.25;
+
+          const novoReal = Number(((updated.areaM2 * pPond) / 100).toFixed(3));
+          updated.avancoProdM2 = novoReal;
+          if (Number(updated.pctAcab || 0) >= 100) {
+            updated.avancoCtbM2 = updated.areaM2;
+            updated.status = 'CONCLUÍDO (CTB)';
+          } else if (novoReal > 0) {
+            updated.status = 'EM ANDAMENTO';
+          } else {
+            updated.status = 'PENDENTE';
+          }
+          updated.saldoM2 = Math.max(0, Number((updated.areaM2 - novoReal).toFixed(3)));
+          return updated;
+        })
+      );
+    } else {
+      setEstData((prev) =>
+        prev.map((row) => {
+          if (row.id !== item.id) return row;
+          const updated = { ...row };
+          if (etapaKey === 'trat') {
+            updated.pctPrep = novoPctEtapa;
+            updated.dtPrep = novoPctEtapa > 0 ? campoData : '';
+          } else if (etapaKey === 'fundo') {
+            updated.pctFundo = novoPctEtapa;
+            updated.dtFundo = novoPctEtapa > 0 ? campoData : '';
+            if (novoPctEtapa > 0 && Number(updated.pctPrep || 0) < novoPctEtapa) {
+              updated.pctPrep = novoPctEtapa;
+              updated.dtPrep = updated.dtPrep || campoData;
+            }
+          } else if (etapaKey === 'interm') {
+            updated.pctInterm = novoPctEtapa;
+            updated.dtInterm = novoPctEtapa > 0 ? campoData : '';
+            if (novoPctEtapa > 0) {
+              if (Number(updated.pctPrep || 0) < novoPctEtapa) { updated.pctPrep = novoPctEtapa; updated.dtPrep = updated.dtPrep || campoData; }
+              if (Number(updated.pctFundo || 0) < novoPctEtapa) { updated.pctFundo = novoPctEtapa; updated.dtFundo = updated.dtFundo || campoData; }
+            }
+          } else if (etapaKey === 'acab') {
+            updated.pctAcab = novoPctEtapa;
+            updated.dtAcab = novoPctEtapa > 0 ? campoData : '';
+            if (novoPctEtapa > 0) {
+              if (Number(updated.pctPrep || 0) < novoPctEtapa) { updated.pctPrep = novoPctEtapa; updated.dtPrep = updated.dtPrep || campoData; }
+              if (Number(updated.pctFundo || 0) < novoPctEtapa) { updated.pctFundo = novoPctEtapa; updated.dtFundo = updated.dtFundo || campoData; }
+              if (Number(updated.pctInterm || 0) < novoPctEtapa) { updated.pctInterm = novoPctEtapa; updated.dtInterm = updated.dtInterm || campoData; }
+            }
+          }
+
+          const pPond =
+            Number(updated.pctPrep || 0) * 0.30 +
+            Number(updated.pctFundo || 0) * 0.25 +
+            Number(updated.pctInterm || 0) * 0.20 +
+            Number(updated.pctAcab || 0) * 0.25;
+
+          const novoReal = Number(((updated.areaM2 * pPond) / 100).toFixed(2));
+          updated.avancoPondM2 = novoReal;
+          updated.saldoM2 = Math.max(0, Number((updated.areaM2 - novoReal).toFixed(2)));
+          updated.pct = Number(pPond.toFixed(1));
+          updated.status = pPond >= 99.9 ? 'CONCLUÍDO' : (pPond > 0 ? 'EM ANDAMENTO' : 'PENDENTE');
+          return updated;
+        })
+      );
+    }
+
+    // Registra automaticamente no Diário de Produção (para extração diária e semanal)
+    if (deltaPct > 0) {
+      const m2EtapaBruto = Number(((item.areaM2 * deltaPct) / 100).toFixed(2));
+      const sem = getIsoWeekLabel(campoData);
+      setApontamentos((prev) => [
+        {
+          id: `AP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          data: campoData,
+          semana: sem,
+          frente: item.frente,
+          area: item.area,
+          tag: item.tag,
+          etapa: etapaInfo.label,
+          m2: m2EtapaBruto > 0 ? m2EtapaBruto : m2Delta,
+          equipe: campoEquipe,
+          obs: `${novoPctEtapa}% concluído na etapa (${fmtDateBR(campoData)})`,
+        },
+        ...prev,
+      ]);
+      showToast(`${item.tag}: ${etapaInfo.short} atualizado para ${novoPctEtapa}% (${sem})!`);
+    } else {
+      showToast(`${item.tag}: ${etapaInfo.short} estornado para ${novoPctEtapa}%.`);
+    }
+  };
+
+  // Botão rápido "Concluir 100% Todas as Etapas" do spool/item
+  const concluirTodasEtapasItem = (item) => {
+    registrarAvancoEtapaCampo(item, 'acab', 100);
+  };
 
   // Listas únicas para filtros
   const areasList = useMemo(() => {
@@ -215,7 +432,22 @@ export default function App() {
     return ['TODOS', ...Array.from(s).sort()];
   }, [allItems]);
 
-  // Itens filtrados
+  // Lista filtrada para a aba Lançamento de Campo
+  const campoItemsFiltrados = useMemo(() => {
+    const q = campoBusca.trim().toLowerCase();
+    return allItems.filter((item) => {
+      if (campoFrente !== 'TODAS' && item.frente !== campoFrente) return false;
+      if (campoArea !== 'TODAS' && item.area !== campoArea) return false;
+      if (campoApenasPendentes && item.pctAcab >= 100) return false;
+      if (q) {
+        const hay = `${item.tag} ${item.descricao} ${item.area} ${item.pasta} ${item.marco}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allItems, campoFrente, campoArea, campoApenasPendentes, campoBusca]);
+
+  // Itens filtrados para a Base Unificada
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return allItems.filter((item) => {
@@ -235,42 +467,49 @@ export default function App() {
     });
   }, [allItems, frenteFiltro, areaFiltro, marcoFiltro, statusFiltro, searchTerm]);
 
-  // KPIs Consolidados
+  // KPIs Consolidados (reagem em tempo real aos lançamentos de campo!)
   const kpis = useMemo(() => {
-    const tubEscopo = tubData.reduce((a, b) => a + Number(b.areaM2 || 0), 0);
-    const tubProd = tubData.reduce((a, b) => a + Number(b.avancoProdM2 || 0), 0);
-    const tubCtb = tubData.reduce((a, b) => a + Number(b.avancoCtbM2 || 0), 0);
+    const tubItems = allItems.filter((x) => x.frente === 'Tubulação');
+    const estItems = allItems.filter((x) => x.frente === 'Estrutura Metálica');
+    const mecItems = allItems.filter((x) => x.frente !== 'Tubulação' && x.frente !== 'Estrutura Metálica');
 
-    const estItems = estData.filter((x) => x.frente === 'Estrutura Metálica');
-    const mecItems = estData.filter((x) => x.frente !== 'Estrutura Metálica');
+    const tubEscopo = tubItems.reduce((a, b) => a + b.areaM2, 0);
+    const tubProd = tubItems.reduce((a, b) => a + b.realizadoM2, 0);
+    const tubCtb = tubItems.reduce((a, b) => a + b.ctbM2, 0);
 
-    const estEscopo = estItems.reduce((a, b) => a + Number(b.areaM2 || 0), 0);
-    const estReal = estItems.reduce((a, b) => a + Number(b.avancoPondM2 || 0), 0);
+    const estEscopo = estItems.reduce((a, b) => a + b.areaM2, 0);
+    const estReal = estItems.reduce((a, b) => a + b.realizadoM2, 0);
 
-    const mecEscopo = mecItems.reduce((a, b) => a + Number(b.areaM2 || 0), 0);
-    const mecReal = mecItems.reduce((a, b) => a + Number(b.avancoPondM2 || 0), 0);
+    const mecEscopo = mecItems.reduce((a, b) => a + b.areaM2, 0);
+    const mecReal = mecItems.reduce((a, b) => a + b.realizadoM2, 0);
 
     const totalEscopo = tubEscopo + estEscopo + mecEscopo;
     const totalReal = tubProd + estReal + mecReal;
     const totalSaldo = Math.max(0, totalEscopo - totalReal);
     const pctGeral = totalEscopo > 0 ? (totalReal / totalEscopo) * 100 : 0;
 
+    // Totais por etapa (m² equivalentes executados na planta)
+    const m2Trat = allItems.reduce((a, b) => a + (b.areaM2 * b.pctTrat) / 100, 0);
+    const m2Fundo = allItems.reduce((a, b) => a + (b.areaM2 * b.pctFundo) / 100, 0);
+    const m2Interm = allItems.reduce((a, b) => a + (b.areaM2 * b.pctInterm) / 100, 0);
+    const m2Acab = allItems.reduce((a, b) => a + (b.areaM2 * b.pctAcab) / 100, 0);
+
     const totalRetrabalhoM2 = retrabalhos.reduce((a, b) => a + Number(b.m2 || 0), 0);
-    const totalApontadoM2 = apontamentos.reduce((a, b) => a + Number(b.m2 || 0), 0);
 
     return {
       tubEscopo, tubProd, tubCtb, tubSaldo: Math.max(0, tubEscopo - tubProd),
       estEscopo, estReal, estSaldo: Math.max(0, estEscopo - estReal),
       mecEscopo, mecReal, mecSaldo: Math.max(0, mecEscopo - mecReal),
       totalEscopo, totalReal, totalSaldo, pctGeral,
-      totalRetrabalhoM2, totalApontadoM2
+      m2Trat, m2Fundo, m2Interm, m2Acab,
+      totalRetrabalhoM2,
     };
-  }, [tubData, estData, retrabalhos, apontamentos]);
+  }, [allItems, retrabalhos]);
 
-  // Dados para gráficos do Dashboard
+  // Gráficos do Dashboard
   const chartPorArea = useMemo(() => {
     const map = {};
-    filteredItems.forEach((it) => {
+    allItems.forEach((it) => {
       const k = it.area.replace(/^ÁREA\s+\d+\s*-\s*/i, '').slice(0, 22);
       if (!map[k]) map[k] = { area: k, Previsto: 0, Realizado: 0, Saldo: 0 };
       map[k].Previsto += it.areaM2;
@@ -286,7 +525,7 @@ export default function App() {
         Realizado: Number(x.Realizado.toFixed(1)),
         Saldo: Number(x.Saldo.toFixed(1)),
       }));
-  }, [filteredItems]);
+  }, [allItems]);
 
   const chartFrentes = useMemo(() => [
     { name: 'Tubulação (Produção)', Previsto: Number(kpis.tubEscopo.toFixed(1)), Realizado: Number(kpis.tubProd.toFixed(1)), Saldo: Number(kpis.tubSaldo.toFixed(1)) },
@@ -319,10 +558,15 @@ export default function App() {
             const avProd = Number(row[103] || 0);
             const saldo = typeof row[104] === 'number' ? row[104] : Math.max(0, areaPint - Math.max(avAcab, avProd));
             const fmtD = (v) => v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : '');
+            const isConcl = avAcab >= areaPint * 0.99 && areaPint > 0;
             let status = 'PENDENTE';
-            if (avAcab >= areaPint * 0.99 && areaPint > 0) status = 'CONCLUÍDO (CTB)';
+            if (isConcl) status = 'CONCLUÍDO (CTB)';
             else if (avProd >= areaPint * 0.99 && areaPint > 0) status = 'CONCLUÍDO (PROD)';
             else if (row[59] || row[55] || avProd > 0) status = 'EM ANDAMENTO';
+
+            const dtF = fmtD(row[55]);
+            const dtI = fmtD(row[59]);
+            const dtA = fmtD(row[63]);
 
             parsed.push({
               id: `TUB-${r + 1}`,
@@ -342,9 +586,14 @@ export default function App() {
               fornecedor: String(row[40] || 'CONTROLTUB').trim(),
               situacaoMont: String(row[96] || '').trim(),
               dtTeste: fmtD(row[105]),
-              dtFundo: fmtD(row[55]),
-              dtInterm: fmtD(row[59]),
-              dtAcab: fmtD(row[63]),
+              dtTrat: dtF || (isConcl ? '2026-12-01' : ''),
+              dtFundo: dtF,
+              dtInterm: dtI,
+              dtAcab: dtA,
+              pctTrat: (isConcl || dtF) ? 100 : 0,
+              pctFundo: (isConcl || dtF) ? 100 : 0,
+              pctInterm: (isConcl || dtI) ? 100 : 0,
+              pctAcab: (isConcl || dtA) ? 100 : 0,
               areaM2: Number(areaPint.toFixed(3)),
               avancoCtbM2: Number(avAcab.toFixed(3)),
               avancoProdM2: Number(avProd.toFixed(3)),
@@ -369,6 +618,8 @@ export default function App() {
             const saldoM2 = typeof row[34] === 'number' ? row[34] : Math.max(0, areaM2 - avPond);
             const pct = Number(row[35] || 0) * 100;
             const fmtD = (v) => v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : '');
+            const pctF = Number((Number(row[24] || 0) * 100).toFixed(1));
+            const pctA = Number((Number(row[30] || 0) * 100).toFixed(1));
             parsedEst.push({
               id: `EST-${r + 1}`,
               frente: String(row[7] || 'Estrutura Metálica').trim(),
@@ -384,9 +635,11 @@ export default function App() {
               dtPrep: fmtD(row[15]),
               pctPrep: Number((Number(row[18] || 0) * 100).toFixed(1)),
               dtFundo: fmtD(row[21]),
-              pctFundo: Number((Number(row[24] || 0) * 100).toFixed(1)),
+              pctFundo: pctF,
+              dtInterm: fmtD(row[21]),
+              pctInterm: pctA >= 100 ? 100 : (pctF >= 100 ? 50 : 0),
               dtAcab: fmtD(row[27]),
-              pctAcab: Number((Number(row[30] || 0) * 100).toFixed(1)),
+              pctAcab: pctA,
               avancoPondM2: Number(avPond.toFixed(2)),
               saldoM2: Number(saldoM2.toFixed(2)),
               pct: Number(pct.toFixed(1)),
@@ -425,7 +678,6 @@ export default function App() {
     const novosItens = [];
     lines.forEach((line, idx) => {
       const cols = line.split('\t').map((c) => c.trim());
-      // Detecta TAG ou Pasta em qualquer coluna da linha colada
       let matched = null;
       let rawTag = cols[0] || `ITEM-${idx + 1}`;
       for (const c of cols) {
@@ -436,7 +688,6 @@ export default function App() {
           break;
         }
       }
-      // Procura algum número na linha que possa ser M²
       let parsedM2 = matched ? (matched.saldoM2 > 0 ? matched.saldoM2 : matched.areaM2) : 0;
       for (let i = 1; i < cols.length; i++) {
         const num = parseFloat(cols[i].replace(/\./g, '').replace(',', '.'));
@@ -454,7 +705,7 @@ export default function App() {
         tag: rawTag,
         descricao: matched ? matched.descricao : (cols.slice(1).join(' | ') || 'Item importado via Excel'),
         esquema: matched ? matched.esquema : '-',
-        etapaProg: cols.find((c) => /fundo|interm|acab|prep|retoque/i.test(c)) || 'Fundo + Acabamento',
+        etapaProg: cols.find((c) => /trat|jato|primer|fundo|interm|acab|retoque/i.test(c)) || 'Tratamento + Primer + Acab.',
         m2Prog: Number(parsedM2.toFixed(2)),
         equipe: equipeProgDefault,
         status: 'Programado',
@@ -466,7 +717,7 @@ export default function App() {
     showToast(`${novosItens.length} itens adicionados à Programação Semanal (${semanaAlvo})!`);
   };
 
-  // Exportar Programação Semanal para Excel (.xlsx)
+  // Exportar Programação Semanal (.xlsx)
   const handleExportarProgExcel = async () => {
     if (progSemana.length === 0) {
       showToast('Não há itens na programação semanal para exportar.', 'error');
@@ -505,13 +756,9 @@ export default function App() {
     }
   };
 
-  // Exportar Relatório de Avanço Diário/Semanal para Excel (.xlsx)
+  // Exportar Extração do Avanço Diário e Semanal + Posição Consolidada (.xlsx)
   const handleExportarAvancoExcel = async () => {
-    if (apontamentos.length === 0) {
-      showToast('Não há apontamentos para exportar.', 'error');
-      return;
-    }
-    const wsData = apontamentos.map((a, i) => ({
+    const wsDiario = apontamentos.map((a, i) => ({
       'Item': i + 1,
       'Data': fmtDateBR(a.data),
       'Semana': a.semana,
@@ -519,20 +766,34 @@ export default function App() {
       'Área': a.area,
       'TAG / Spool': a.tag,
       'Etapa Executada': a.etapa,
-      'Avanço (m²)': Number(a.m2),
+      'Avanço Etapa (m²)': Number(a.m2),
       'Equipe': a.equipe,
       'Observações': a.obs,
     }));
+    const wsBase = allItems.filter((x) => x.realizadoM2 > 0).map((it) => ({
+      'Frente': it.frente,
+      'Área': it.area,
+      'TAG / Spool': it.tag,
+      'Descrição': it.descricao,
+      'Área Total (m²)': it.areaM2,
+      'Tratamento (%)': it.pctTrat,
+      'Primer (%)': it.pctFundo,
+      'Intermediária (%)': it.pctInterm,
+      'Acabamento (%)': it.pctAcab,
+      'Avanço Ponderado (m²)': it.realizadoM2,
+      'Saldo (m²)': it.saldoM2,
+      'Status': it.status,
+    }));
     try {
       const XLSX = await getXLSX();
-      const ws = XLSX.utils.json_to_sheet(wsData);
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Avanco_Diario_Semanal');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(wsDiario.length ? wsDiario : [{ Info: 'Sem apontamentos' }]), 'Avanco_Diario_Semanal');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(wsBase), 'Posicao_Etapas_Campo');
       XLSX.writeFile(wb, `Extracao_Avanco_Pintura_UTE_Azulao.xlsx`);
-      showToast('Extração de Avanço Diário/Semanal exportada!');
+      showToast('Extração de Avanço Diário/Semanal e Posição por Etapas exportada!');
     } catch {
-      const headers = Object.keys(wsData[0]);
-      const csv = '\uFEFF' + [headers.join(';'), ...wsData.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\n');
+      const headers = Object.keys(wsDiario[0] || { Info: '' });
+      const csv = '\uFEFF' + [headers.join(';'), ...wsDiario.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -541,26 +802,6 @@ export default function App() {
       a.click();
       showToast('Extração CSV exportada!');
     }
-  };
-
-  // Adicionar Apontamento Diário
-  const handleAddApontamento = (e) => {
-    e.preventDefault();
-    const valM2 = parseFloat(String(novoApont.m2).replace(',', '.'));
-    if (!novoApont.tag.trim() || isNaN(valM2) || valM2 <= 0) {
-      showToast('Informe a TAG/Spool e uma metragem (m²) válida.', 'error');
-      return;
-    }
-    const sem = getIsoWeekLabel(novoApont.data);
-    const item = {
-      id: `AP-${Date.now()}`,
-      ...novoApont,
-      semana: sem,
-      m2: Number(valM2.toFixed(2)),
-    };
-    setApontamentos((prev) => [item, ...prev]);
-    setNovoApont({ ...novoApont, tag: '', m2: '', obs: '' });
-    showToast(`Avanço de ${fmtNum(valM2)} m² registrado (${sem})!`);
   };
 
   // Adicionar Retrabalho
@@ -580,15 +821,17 @@ export default function App() {
     showToast('Registro de retrabalho adicionado!');
   };
 
-  // Resumo Semanal de Avanço extraído dos apontamentos
+  // Resumo Semanal de Avanço extraído por Etapa
   const resumoSemanalApont = useMemo(() => {
     const map = {};
     apontamentos.forEach((a) => {
       const k = a.semana || 'SEM-146';
-      if (!map[k]) map[k] = { semana: k, tubM2: 0, estM2: 0, mecM2: 0, totalM2: 0, registros: 0 };
-      if (a.frente === 'Tubulação') map[k].tubM2 += Number(a.m2 || 0);
-      else if (a.frente === 'Estrutura Metálica') map[k].estM2 += Number(a.m2 || 0);
-      else map[k].mecM2 += Number(a.m2 || 0);
+      if (!map[k]) map[k] = { semana: k, tratM2: 0, fundoM2: 0, intermM2: 0, acabM2: 0, totalM2: 0, registros: 0 };
+      const et = (a.etapa || '').toLowerCase();
+      if (et.includes('trat') || et.includes('jato')) map[k].tratM2 += Number(a.m2 || 0);
+      else if (et.includes('primer') || et.includes('fundo')) map[k].fundoM2 += Number(a.m2 || 0);
+      else if (et.includes('interm')) map[k].intermM2 += Number(a.m2 || 0);
+      else map[k].acabM2 += Number(a.m2 || 0);
       map[k].totalM2 += Number(a.m2 || 0);
       map[k].registros += 1;
     });
@@ -616,6 +859,75 @@ export default function App() {
         </div>
       )}
 
+      {/* MODAL PARA AVANÇO PARCIAL (ESTRUTURAS / EQUIPAMENTOS GRANDES) */}
+      {itemParcialModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div>
+              <span className="text-xs font-mono text-sky-400">{itemParcialModal.item.tag}</span>
+              <h3 className="text-base font-bold text-white mt-0.5">
+                Avanço Parcial — {ETAPAS_CONFIG.find((e) => e.key === itemParcialModal.etapaKey)?.label}
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Área total do item: <strong className="text-white">{fmtNum(itemParcialModal.item.areaM2)} m²</strong>
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Percentual concluído desta etapa (%)</label>
+              <div className="flex gap-2 mb-2">
+                {[0, 25, 50, 75, 100].map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setItemParcialModal({ ...itemParcialModal, pctInput: p })}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold border ${
+                      Number(itemParcialModal.pctInput) === p
+                        ? 'bg-sky-600 border-sky-400 text-white'
+                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {p}%
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={itemParcialModal.pctInput}
+                onChange={(e) => setItemParcialModal({ ...itemParcialModal, pctInput: Math.min(100, Math.max(0, Number(e.target.value))) })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-bold text-white"
+              />
+              <p className="text-xs text-emerald-400 mt-1.5">
+                Equivalente a <strong>{fmtNum((itemParcialModal.item.areaM2 * Number(itemParcialModal.pctInput || 0)) / 100)} m²</strong> nesta etapa.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setItemParcialModal(null)}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  registrarAvancoEtapaCampo(itemParcialModal.item, itemParcialModal.etapaKey, Number(itemParcialModal.pctInput || 0));
+                  setItemParcialModal(null);
+                }}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white"
+              >
+                Confirmar Avanço
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TOP HEADER */}
       <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
@@ -631,7 +943,7 @@ export default function App() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Elecnor • Base Integrada: Tubulação (5.686 spools) + Estruturas & Equipamentos (392 itens) • Data Base: 14/12/2026
+                Elecnor • Tubulação (5.686 spools) + Estruturas & Equipamentos (392 itens) • Avanço Geral: <strong className="text-emerald-400">{fmtNum(kpis.pctGeral, 1)}%</strong>
               </p>
             </div>
           </div>
@@ -648,6 +960,7 @@ export default function App() {
         {/* NAVIGATION TABS */}
         <div className="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto border-t border-slate-800/80">
           {[
+            { id: 'lancamento', label: 'Lançamento de Campo (4 Etapas)', icon: Paintbrush },
             { id: 'dashboard', label: 'Visão Geral & KPIs', icon: BarChart3 },
             { id: 'base', label: `Base Unificada (${allItems.length})`, icon: Layers },
             { id: 'programacao', label: `Programação Semanal (${progSemana.length})`, icon: Calendar },
@@ -678,11 +991,252 @@ export default function App() {
       {/* MAIN CONTENT */}
       <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
         {/* ===================================================================== */}
+        {/* ABA 0: LANÇAMENTO RÁPIDO DE CAMPO (4 ETAPAS COM 1 CLIQUE)             */}
+        {/* ===================================================================== */}
+        {activeTab === 'lancamento' && (
+          <div className="space-y-5">
+            {/* BARRA DE CONTEXTO DO TURNO / ENCARREGADO */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <Paintbrush className="w-5 h-5 text-sky-400" />
+                    Apontamento Rápido de Campo — Tratamento, Primer, Intermediária e Acabamento
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Selecione a <strong>Data</strong> e a <strong>Equipe</strong> abaixo e clique diretamente nas etapas concluídas de cada Spool, Estrutura ou Equipamento. O sistema dá baixa automática na Base Unificada, recalcula os KPIs e alimenta o Diário Semanal!
+                  </p>
+                </div>
+                <button
+                  onClick={handleExportarAvancoExcel}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow"
+                >
+                  <Download className="w-4 h-4" />
+                  Extrair Avanço (.xlsx)
+                </button>
+              </div>
+
+              {/* CONTROLES DO TURNO E FILTROS DE CAMPO */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800">
+                <div>
+                  <label className="block text-[11px] font-semibold text-sky-400 mb-1">DATA DO APONTAMENTO</label>
+                  <input
+                    type="date"
+                    value={campoData}
+                    onChange={(e) => setCampoData(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-semibold"
+                  />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label className="block text-[11px] font-semibold text-sky-400 mb-1">EQUIPE / ENCARREGADO EXECUTOR</label>
+                  <select
+                    value={campoEquipe}
+                    onChange={(e) => setCampoEquipe(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-semibold"
+                  >
+                    {equipes.map((eq) => (
+                      <option key={eq.id} value={eq.nome}>
+                        {eq.nome} (Enc.: {eq.encarregado})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">DISCIPLINA</label>
+                  <select
+                    value={campoFrente}
+                    onChange={(e) => setCampoFrente(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                  >
+                    <option value="TODAS">Todas as Frentes</option>
+                    <option value="Tubulação">Tubulação</option>
+                    <option value="Estrutura Metálica">Estrutura Metálica</option>
+                    <option value="Mecânica">Equipamentos / Mecânica</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">ÁREA DA PLANTA</label>
+                  <select
+                    value={campoArea}
+                    onChange={(e) => setCampoArea(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                  >
+                    {areasList.map((a) => (
+                      <option key={a} value={a}>{a === 'TODAS' ? 'Todas as Áreas' : a}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* BUSCA POR TAG / ISOMÉTRICO / PASTA */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[260px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Digite o TAG do Spool, Isométrico, Pasta STH ou Equipamento para lançar..."
+                    value={campoBusca}
+                    onChange={(e) => setCampoBusca(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none bg-slate-950 px-3 py-2 rounded-lg border border-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={campoApenasPendentes}
+                    onChange={(e) => setCampoApenasPendentes(e.target.checked)}
+                    className="rounded border-slate-600 text-sky-500 focus:ring-0"
+                  />
+                  Mostrar apenas pendentes / em andamento ({campoItemsFiltrados.length})
+                </label>
+              </div>
+            </div>
+
+            {/* CARDS INTERATIVOS DE CAMPO (4 ETAPAS POR ITEM) */}
+            <div className="space-y-3">
+              {campoItemsFiltrados.slice(0, 40).map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-4 transition"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-800/80">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          item.frente === 'Tubulação' ? 'bg-sky-500/15 text-sky-400' :
+                          item.frente === 'Estrutura Metálica' ? 'bg-indigo-500/15 text-indigo-400' :
+                          'bg-amber-500/15 text-amber-400'
+                        }`}>
+                          {item.frente}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-400">{item.area}</span>
+                        {item.pasta && item.pasta !== '-' && (
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                            {item.pasta}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-white">{item.tag}</span>
+                        <span className="text-xs text-slate-400">— {item.descricao}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <div className="text-xs text-slate-400">Área Total: <strong className="text-white">{fmtNum(item.areaM2)} m²</strong></div>
+                        <div className="text-xs font-bold text-emerald-400">
+                          Avanço Geral: {fmtNum(item.pct, 1)}% ({fmtNum(item.realizadoM2)} m²)
+                        </div>
+                      </div>
+
+                      {item.pctAcab < 100 && (
+                        <button
+                          type="button"
+                          onClick={() => concluirTodasEtapasItem(item)}
+                          className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-bold transition whitespace-nowrap"
+                          title="Marca Tratamento, Primer, Intermediária e Acabamento como 100% concluídos"
+                        >
+                          Concluir 100%
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* GRID DAS 4 ETAPAS DE PINTURA */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3">
+                    {ETAPAS_CONFIG.map((et) => {
+                      const propPct = `pct${et.key.charAt(0).toUpperCase() + et.key.slice(1)}`;
+                      const propDt = `dt${et.key.charAt(0).toUpperCase() + et.key.slice(1)}`;
+                      const valPct = Number(item[propPct] || 0);
+                      const valDt = item[propDt] || '';
+                      const isDone = valPct >= 100;
+                      const isPartial = valPct > 0 && valPct < 100;
+
+                      return (
+                        <div
+                          key={et.key}
+                          className={`rounded-xl p-3 border transition flex flex-col justify-between gap-2 ${
+                            isDone
+                              ? 'bg-emerald-950/30 border-emerald-500/40'
+                              : isPartial
+                              ? 'bg-sky-950/30 border-sky-500/40'
+                              : 'bg-slate-950 border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-200">{et.label}</span>
+                            <span className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                              isDone ? 'bg-emerald-500/20 text-emerald-300' :
+                              isPartial ? 'bg-sky-500/20 text-sky-300' :
+                              'bg-slate-800 text-slate-400'
+                            }`}>
+                              {fmtNum(valPct, 0)}%
+                            </span>
+                          </div>
+
+                          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+                            <span>{fmtNum((item.areaM2 * valPct) / 100)} / {fmtNum(item.areaM2)} m²</span>
+                            {valDt && <span className="text-slate-300">{fmtDateBR(valDt)}</span>}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 pt-1">
+                            {!isDone ? (
+                              <button
+                                type="button"
+                                onClick={() => registrarAvancoEtapaCampo(item, et.key, 100)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                Marcar 100%
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => registrarAvancoEtapaCampo(item, et.key, 0)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 text-[11px] font-semibold transition"
+                                title="Estornar etapa"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Concluído (Estornar)
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => setItemParcialModal({ item, etapaKey: et.key, pctInput: valPct || 50 })}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+                              title="Lançar % Parcial"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {campoItemsFiltrados.length > 40 && (
+                <div className="text-center py-3 text-xs text-slate-400 bg-slate-900/60 rounded-xl border border-slate-800">
+                  Mostrando os primeiros 40 itens de {campoItemsFiltrados.length.toLocaleString('pt-BR')}. Use a busca acima pelo <strong>TAG / Isométrico / Pasta</strong> para localizar qualquer item instantaneamente.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================== */}
         {/* ABA 1: VISÃO GERAL & KPIS                                             */}
         {/* ===================================================================== */}
         {activeTab === 'dashboard' && (
           <>
-            {/* KPI CARDS */}
+            {/* KPI CARDS PRINCIPAIS */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
                 <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
@@ -756,7 +1310,35 @@ export default function App() {
               </div>
             </div>
 
-            {/* CHARTS NATIVOS (SEM DEPENDÊNCIA EXTERNA) */}
+            {/* BARRA DE PROGRESSO DAS 4 ETAPAS NA PLANTA */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <h2 className="text-sm font-bold text-white mb-1">Avanço Acumulado por Etapa de Pintura (Toda a Planta)</h2>
+              <p className="text-xs text-slate-400 mb-4">Evolução consolidada das 4 etapas executivas sobre o escopo total de {fmtNum(kpis.totalEscopo)} m²</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  { label: '1. Tratamento / Jato', val: kpis.m2Trat, color: 'bg-amber-500', text: 'text-amber-400' },
+                  { label: '2. Primer (Fundo)', val: kpis.m2Fundo, color: 'bg-sky-500', text: 'text-sky-400' },
+                  { label: '3. Intermediária', val: kpis.m2Interm, color: 'bg-indigo-500', text: 'text-indigo-400' },
+                  { label: '4. Acabamento', val: kpis.m2Acab, color: 'bg-emerald-500', text: 'text-emerald-400' },
+                ].map((st) => {
+                  const p = kpis.totalEscopo > 0 ? Math.min(100, (st.val / kpis.totalEscopo) * 100) : 0;
+                  return (
+                    <div key={st.label} className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-200">{st.label}</span>
+                        <span className={`font-bold ${st.text}`}>{fmtNum(p, 1)}%</span>
+                      </div>
+                      <div className="text-lg font-bold text-white">{fmtNum(st.val, 0)} m²</div>
+                      <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div className={`h-full ${st.color}`} style={{ width: `${p}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* CHARTS NATIVOS */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -788,7 +1370,6 @@ export default function App() {
                           <div
                             className="h-full bg-emerald-500 transition-all duration-500"
                             style={{ width: `${pct}%` }}
-                            title={`Realizado: ${fmtNum(item.Realizado)} m²`}
                           />
                         </div>
                       </div>
@@ -801,7 +1382,6 @@ export default function App() {
                 <div>
                   <h2 className="text-sm font-bold text-white mb-0.5">Distribuição por Disciplina / Frente</h2>
                   <p className="text-xs text-slate-400 mb-4">Comparativo de escopo, realizado e saldo (m²)</p>
-                  {/* Donut SVG puro */}
                   {(() => {
                     const total = chartFrentes.reduce((s, x) => s + x.Previsto, 0) || 1;
                     let acc = 0;
@@ -944,8 +1524,10 @@ export default function App() {
                     <th className="py-2.5 px-3">Frente</th>
                     <th className="py-2.5 px-3">Área</th>
                     <th className="py-2.5 px-3">TAG / Spool</th>
-                    <th className="py-2.5 px-3">Descrição / Isométrico</th>
-                    <th className="py-2.5 px-3">Esquema / Etapas</th>
+                    <th className="py-2.5 px-3 text-center">Trat.</th>
+                    <th className="py-2.5 px-3 text-center">Primer</th>
+                    <th className="py-2.5 px-3 text-center">Interm.</th>
+                    <th className="py-2.5 px-3 text-center">Acab.</th>
                     <th className="py-2.5 px-3 text-right">Previsto (m²)</th>
                     <th className="py-2.5 px-3 text-right">Realizado (m²)</th>
                     <th className="py-2.5 px-3 text-right">Saldo (m²)</th>
@@ -965,9 +1547,11 @@ export default function App() {
                         </span>
                       </td>
                       <td className="py-2 px-3 text-slate-300 whitespace-nowrap">{it.area}</td>
-                      <td className="py-2 px-3 font-mono font-semibold text-white whitespace-nowrap">{it.tag}</td>
-                      <td className="py-2 px-3 text-slate-300 max-w-xs truncate" title={it.descricao}>{it.descricao}</td>
-                      <td className="py-2 px-3 text-slate-400 whitespace-nowrap">{it.esquema || '-'}</td>
+                      <td className="py-2 px-3 font-mono font-semibold text-white whitespace-nowrap" title={it.descricao}>{it.tag}</td>
+                      <td className="py-2 px-3 text-center font-mono text-[11px] text-amber-300">{fmtNum(it.pctTrat, 0)}%</td>
+                      <td className="py-2 px-3 text-center font-mono text-[11px] text-sky-300">{fmtNum(it.pctFundo, 0)}%</td>
+                      <td className="py-2 px-3 text-center font-mono text-[11px] text-indigo-300">{fmtNum(it.pctInterm, 0)}%</td>
+                      <td className="py-2 px-3 text-center font-mono text-[11px] text-emerald-300">{fmtNum(it.pctAcab, 0)}%</td>
                       <td className="py-2 px-3 text-right font-medium text-slate-200">{fmtNum(it.areaM2)}</td>
                       <td className="py-2 px-3 text-right font-semibold text-emerald-400">{fmtNum(it.realizadoM2)}</td>
                       <td className="py-2 px-3 text-right font-semibold text-amber-400">{fmtNum(it.saldoM2)}</td>
@@ -1062,7 +1646,7 @@ export default function App() {
                 rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={"Cole aqui as linhas copiadas do Excel (Ctrl+V)...\nExemplo:\n00GMA10BR005-001\t0,858\tAcabamento\nUTE-CM-ED-CI-15011\t19,25\tFundo + Acabamento"}
+                placeholder={"Cole aqui as linhas copiadas do Excel (Ctrl+V)...\nExemplo:\n00GMA10BR005-001\t0,858\tAcabamento\nUTE-CM-ED-CI-15011\t19,25\tTratamento + Primer + Acab."}
                 className="w-full p-3 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
               />
 
@@ -1085,13 +1669,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* TABELA DA PROGRAMAÇÃO SEMANAL GERADA */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">
-                  Programação Semanal Consolidada ({progSemana.length} itens • Total: {fmtNum(progSemana.reduce((a, b) => a + Number(b.m2Prog || 0), 0))} m²)
-                </h3>
-              </div>
+              <h3 className="text-sm font-bold text-white">
+                Programação Semanal Consolidada ({progSemana.length} itens • Total: {fmtNum(progSemana.reduce((a, b) => a + Number(b.m2Prog || 0), 0))} m²)
+              </h3>
               {progSemana.length === 0 ? (
                 <div className="text-center py-8 text-xs text-slate-500">
                   Nenhum item programado ainda. Cole linhas do Excel acima para gerar a programação da semana.
@@ -1127,7 +1708,6 @@ export default function App() {
                             <button
                               onClick={() => setProgSemana((prev) => prev.filter((x) => x.id !== p.id))}
                               className="text-rose-400 hover:text-rose-300 p-1"
-                              title="Remover"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1147,12 +1727,13 @@ export default function App() {
         {/* ===================================================================== */}
         {activeTab === 'avanco' && (
           <div className="space-y-6">
-            {/* FORMULÁRIO DE APONTAMENTO DIÁRIO */}
-            <form onSubmit={handleAddApontamento} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-white">Apontamento & Extração de Avanço Diário / Semanal</h2>
-                  <p className="text-xs text-slate-400">Registre a produção diária de campo (Preparo, Tinta de Fundo, Intermediária, Acabamento ou Retoque) com agrupamento automático por Semana.</p>
+                  <h2 className="text-base font-bold text-white">Extração Consolidada do Avanço Diário & Semanal por Etapa</h2>
+                  <p className="text-xs text-slate-400">
+                    Todos os lançamentos feitos na aba <strong>"Lançamento de Campo"</strong> aparecem aqui automaticamente separados por Semana e por Etapa (Tratamento, Primer, Intermediária e Acabamento).
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -1160,127 +1741,33 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white"
                 >
                   <Download className="w-4 h-4" />
-                  Extrair Avanço Diário/Semanal (.xlsx)
+                  Exportar Relatório Diário + Semanal (.xlsx)
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Data Execução</label>
-                  <input
-                    type="date"
-                    value={novoApont.data}
-                    onChange={(e) => setNovoApont({ ...novoApont, data: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Frente / Disciplina</label>
-                  <select
-                    value={novoApont.frente}
-                    onChange={(e) => setNovoApont({ ...novoApont, frente: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    <option value="Tubulação">Tubulação</option>
-                    <option value="Estrutura Metálica">Estrutura Metálica</option>
-                    <option value="Mecânica">Equipamentos / Mecânica</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Área</label>
-                  <select
-                    value={novoApont.area}
-                    onChange={(e) => setNovoApont({ ...novoApont, area: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    {areasList.filter((a) => a !== 'TODAS').map((a) => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Etapa Pintura</label>
-                  <select
-                    value={novoApont.etapa}
-                    onChange={(e) => setNovoApont({ ...novoApont, etapa: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    <option value="Preparo / Jato">Preparo / Jato</option>
-                    <option value="Tinta de Fundo">Tinta de Fundo</option>
-                    <option value="Intermediária">Intermediária</option>
-                    <option value="Acabamento">Acabamento</option>
-                    <option value="Retoque STH">Retoque STH</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">TAG / Spool / Equipamento</label>
-                  <input
-                    type="text"
-                    placeholder="Ex: 00GMA10BR005-001"
-                    value={novoApont.tag}
-                    onChange={(e) => setNovoApont({ ...novoApont, tag: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Área Executada (m²)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={novoApont.m2}
-                    onChange={(e) => setNovoApont({ ...novoApont, m2: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Equipe Executora</label>
-                  <select
-                    value={novoApont.equipe}
-                    onChange={(e) => setNovoApont({ ...novoApont, equipe: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    {equipes.map((eq) => (
-                      <option key={eq.id} value={eq.nome}>{eq.nome}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Lançar Avanço Diário
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            {/* RESUMO SEMANAL CONSOLIDADO */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <h3 className="text-sm font-bold text-white">Consolidado Semanal Extraído</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* CARDS SEMANAIS DETALHADOS POR ETAPA */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
                 {resumoSemanalApont.map((s) => (
-                  <div key={s.semana} className="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+                  <div key={s.semana} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-sky-400">{s.semana}</span>
-                      <span className="text-[11px] text-slate-400">{s.registros} apontamentos</span>
+                      <span className="text-sm font-bold text-sky-400">{s.semana}</span>
+                      <span className="text-xs text-slate-400">{s.registros} lançamentos</span>
                     </div>
-                    <div className="text-xl font-bold text-white mt-1">{fmtNum(s.totalM2)} m²</div>
-                    <div className="mt-2 text-[11px] text-slate-400 space-y-0.5">
-                      <div>Tubulação: <span className="text-slate-200 font-semibold">{fmtNum(s.tubM2)} m²</span></div>
-                      <div>Estruturas: <span className="text-slate-200 font-semibold">{fmtNum(s.estM2)} m²</span></div>
-                      <div>Mecânica: <span className="text-slate-200 font-semibold">{fmtNum(s.mecM2)} m²</span></div>
+                    <div className="text-2xl font-bold text-white">{fmtNum(s.totalM2)} m² <span className="text-xs font-normal text-slate-400">brutos</span></div>
+                    <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-800/80 text-xs">
+                      <div className="text-amber-300">Tratamento: <strong>{fmtNum(s.tratM2)} m²</strong></div>
+                      <div className="text-sky-300">Primer: <strong>{fmtNum(s.fundoM2)} m²</strong></div>
+                      <div className="text-indigo-300">Interm.: <strong>{fmtNum(s.intermM2)} m²</strong></div>
+                      <div className="text-emerald-300">Acabam.: <strong>{fmtNum(s.acabM2)} m²</strong></div>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* HISTÓRICO DE APONTAMENTOS DIÁRIOS */}
+            {/* HISTÓRICO DIÁRIO COMPLETO */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-white mb-3">Diário de Produção de Pintura</h3>
+              <h3 className="text-sm font-bold text-white mb-3">Histórico de Apontamentos Diários de Campo</h3>
               <div className="overflow-x-auto border border-slate-800 rounded-xl">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
@@ -1290,7 +1777,7 @@ export default function App() {
                       <th className="py-2 px-3">Frente</th>
                       <th className="py-2 px-3">Área</th>
                       <th className="py-2 px-3">TAG / Spool</th>
-                      <th className="py-2 px-3">Etapa</th>
+                      <th className="py-2 px-3">Etapa Executada</th>
                       <th className="py-2 px-3 text-right">Avanço (m²)</th>
                       <th className="py-2 px-3">Equipe</th>
                       <th className="py-2 px-3 text-center">Ação</th>
@@ -1304,7 +1791,7 @@ export default function App() {
                         <td className="py-2 px-3 text-slate-300">{a.frente}</td>
                         <td className="py-2 px-3 text-slate-300">{a.area}</td>
                         <td className="py-2 px-3 font-mono font-bold text-white">{a.tag}</td>
-                        <td className="py-2 px-3 text-emerald-400">{a.etapa}</td>
+                        <td className="py-2 px-3 font-semibold text-emerald-400">{a.etapa}</td>
                         <td className="py-2 px-3 text-right font-bold text-white">{fmtNum(a.m2)}</td>
                         <td className="py-2 px-3 text-slate-300">{a.equipe}</td>
                         <td className="py-2 px-3 text-center">
