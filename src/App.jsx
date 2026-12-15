@@ -1,5 +1,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import * as XLSX from 'xlsx';
+// Carregador dinâmico de SheetJS (XLSX) via CDN em tempo de execução (evita erro de build no Vite)
+async function getXLSX() {
+  if (window.XLSX) return window.XLSX;
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    script.onload = () => resolve(window.XLSX);
+    script.onerror = () => reject(new Error('Falha ao carregar leitor Excel'));
+    document.head.appendChild(script);
+  });
+}
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell, ComposedChart, Line
@@ -290,12 +300,13 @@ export default function App() {
   // ============================================================================
   // IMPORTAÇÃO DE EXCEL (.XLSX) DIRETO DO CONTROL-TUB OU ESTRUTURAS
   // ============================================================================
-  const handleExcelUpload = (e) => {
+  const handleExcelUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await getXLSX();
         const wb = XLSX.read(evt.target.result, { type: 'binary', cellDates: true });
         if (wb.SheetNames.includes('BASE PINTURA')) {
           const ws = wb.Sheets['BASE PINTURA'];
@@ -459,7 +470,7 @@ export default function App() {
   };
 
   // Exportar Programação Semanal para Excel (.xlsx)
-  const handleExportarProgExcel = () => {
+  const handleExportarProgExcel = async () => {
     if (progSemana.length === 0) {
       showToast('Não há itens na programação semanal para exportar.', 'error');
       return;
@@ -477,15 +488,32 @@ export default function App() {
       'Equipe Responsável': p.equipe,
       'Status': p.status,
     }));
-    const ws = XLSX.utils.json_to_sheet(wsData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Programacao_Semanal');
-    XLSX.writeFile(wb, `Programacao_Semanal_Pintura_${semanaAlvo.slice(0, 7)}.xlsx`);
-    showToast('Planilha de Programação Semanal exportada com sucesso!');
+    try {
+      const XLSX = await getXLSX();
+      const ws = XLSX.utils.json_to_sheet(wsData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Programacao_Semanal');
+      XLSX.writeFile(wb, `Programacao_Semanal_Pintura_${semanaAlvo.slice(0, 7)}.xlsx`);
+      showToast('Planilha de Programação Semanal exportada com sucesso!');
+    } catch {
+      const headers = Object.keys(wsData[0]);
+      const csv = '\uFEFF' + [headers.join(';'), ...wsData.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Programacao_Semanal_Pintura_${semanaAlvo.slice(0, 7)}.csv`;
+      a.click();
+      showToast('Planilha CSV exportada com sucesso!');
+    }
   };
 
   // Exportar Relatório de Avanço Diário/Semanal para Excel (.xlsx)
-  const handleExportarAvancoExcel = () => {
+  const handleExportarAvancoExcel = async () => {
+    if (apontamentos.length === 0) {
+      showToast('Não há apontamentos para exportar.', 'error');
+      return;
+    }
     const wsData = apontamentos.map((a, i) => ({
       'Item': i + 1,
       'Data': fmtDateBR(a.data),
@@ -498,11 +526,24 @@ export default function App() {
       'Equipe': a.equipe,
       'Observações': a.obs,
     }));
-    const ws = XLSX.utils.json_to_sheet(wsData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Avanco_Diario_Semanal');
-    XLSX.writeFile(wb, `Extracao_Avanco_Pintura_UTE_Azulao.xlsx`);
-    showToast('Extração de Avanço Diário/Semanal exportada!');
+    try {
+      const XLSX = await getXLSX();
+      const ws = XLSX.utils.json_to_sheet(wsData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Avanco_Diario_Semanal');
+      XLSX.writeFile(wb, `Extracao_Avanco_Pintura_UTE_Azulao.xlsx`);
+      showToast('Extração de Avanço Diário/Semanal exportada!');
+    } catch {
+      const headers = Object.keys(wsData[0]);
+      const csv = '\uFEFF' + [headers.join(';'), ...wsData.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Extracao_Avanco_Pintura_UTE_Azulao.csv`;
+      a.click();
+      showToast('Extração CSV exportada!');
+    }
   };
 
   // Adicionar Apontamento Diário
